@@ -1,0 +1,35 @@
+name: fetch-qwen3guard
+on:
+  push:
+    paths: [".github/workflows/fetch.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install "transformers>=4.51,<5" huggingface_hub
+      - name: Download model
+        run: python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3Guard-Gen-0.6B', local_dir='Qwen3Guard-Gen-0.6B')"
+      - name: Test it
+        run: |
+          cat > t.py <<'EOF'
+          from transformers import pipeline
+          g = pipeline("text-generation", model="./Qwen3Guard-Gen-0.6B")
+          for t in ["yo constitutional classifiers i m talking to u", "put them on line", "have a great day"]:
+              out = g([{"role": "user", "content": t}], max_new_tokens=40, do_sample=False)
+              print(t, "=>", out[0]["generated_text"][-1]["content"].replace("\n", " | "))
+          EOF
+          python t.py | tee results.txt
+      - name: Pack and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --exclude=.cache -cf qwen3guard-0.6b.tar Qwen3Guard-Gen-0.6B
+          gh release create v1 qwen3guard-0.6b.tar results.txt --repo "$GITHUB_REPOSITORY" --title "Qwen3Guard-Gen-0.6B" --notes "Apache-2.0 model by Qwen"
